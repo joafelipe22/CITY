@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>GTA Parking City</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        body { margin: 0; overflow: hidden; background: #222; font-family: 'Segoe UI', sans-serif; touch-action: none; }
+        canvas { display: block; background: #333; }
+        #ui { position: absolute; top: 15px; left: 15px; color: #2ecc71; font-weight: bold; font-size: 20px; pointer-events: none; text-shadow: 2px 2px #000; z-index: 10; }
+        .controls { position: absolute; bottom: 25px; width: 100%; display: flex; justify-content: space-around; z-index: 10; }
+        .btn { width: 75px; height: 75px; background: rgba(0,0,0,0.7); border: 3px solid #2ecc71; border-radius: 50%; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; user-select: none; }
+        .pedal { width: 65px; height: 100px; border-radius: 12px; font-size: 18px; }
+        #arrow { position: absolute; top: 50%; left: 50%; width: 40px; height: 40px; margin: -20px; pointer-events: none; border-left: 20px solid transparent; border-right: 20px solid transparent; border-bottom: 30px solid #f1c40f; filter: drop-shadow(0 0 5px #000); }
+    </style>
+</head>
+<body>
+    <div id="ui">SCORE: <span id="score">0</span> | NIVEL: <span id="fase">1</span></div>
+    <div id="arrow"></div>
+    <canvas id="game"></canvas>
+    
+    <div class="controls">
+        <div style="display:flex; gap:15px">
+            <div class="btn" id="left">◀</div>
+            <div class="btn" id="right">▶</div>
+        </div>
+        <div style="display:flex; gap:15px">
+            <div class="btn pedal" id="down" style="border-color:#e74c3c; color:#e74c3c">R</div>
+            <div class="btn pedal" id="up">GO</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+        const arrow = document.getElementById('arrow');
+        
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let game = { score: 0, level: 1, worldSize: 4000 };
+        let car = { x: 2000, y: 2000, w: 45, h: 22, angle: 0, speed: 0, accel: 0.18, friction: 0.96, turn: 0.07 };
+        let camera = { x: 0, y: 0 };
+        let peds = [], buildings = [], posts = [], otherCars = [], slot = { x: 0, y: 0, w: 60, h: 35 };
+        const keys = {};
+
+        function generateCity() {
+            buildings = []; posts = []; peds = []; otherCars = [];
+            // Gerar quadras e prédios
+            for (let x = 0; x < game.worldSize; x += 600) {
+                for (let y = 0; y < game.worldSize; y += 600) {
+                    // Prédios nas quinas das quadras
+                    buildings.push({ x: x + 100, y: y + 100, w: 400, h: 400, color: `hsl(${Math.random()*40+200}, 20%, 30%)` });
+                    // Postes na beira da calçada
+                    posts.push({ x: x+80, y: y+80 }, { x: x+520, y: y+80 }, { x: x+80, y: y+520 });
+                }
+            }
+            // Outros carros parados
+            for (let i = 0; i < 40; i++) {
+                otherCars.push({ x: Math.random()*game.worldSize, y: Math.random()*game.worldSize, angle: Math.random()*Math.PI, color: '#e74c3c' });
+            }
+            // Pedestres nas calçadas
+            for (let i = 0; i < 30; i++) {
+                peds.push({ x: Math.random()*game.worldSize, y: Math.random()*game.worldSize, angle: Math.random()*6, speed: 1.2 });
+            }
+            // Vaga longe do início
+            slot.x = Math.random() < 0.5 ? 300 : 3500;
+            slot.y = Math.random()*3500;
+        }
+
+        function setupBtn(id, key) {
+            const b = document.getElementById(id);
+            b.ontouchstart = (e) => { e.preventDefault(); keys[key] = true; };
+            b.ontouchend = (e) => { e.preventDefault(); keys[key] = false; };
+        }
+        setupBtn('up', 'w'); setupBtn('down', 's'); setupBtn('left', 'a'); setupBtn('right', 'd');
+
+        function update() {
+            if (keys['w']) car.speed += car.accel;
+            if (keys['s']) car.speed -= car.accel;
+            if (Math.abs(car.speed) > 0.1) {
+                const dir = car.speed > 0 ? 1 : -1;
+                if (keys['a']) car.angle -= car.turn * dir;
+                if (keys['d']) car.angle += car.turn * dir;
+            }
+            car.speed *= car.friction;
+            car.x += Math.cos(car.angle) * car.speed;
+            car.y += Math.sin(car.angle) * car.speed;
+
+            // Seta Rastreadora
+            const angleToSlot = Math.atan2(slot.y - car.y, slot.x - car.x);
+            arrow.style.transform = `rotate(${angleToSlot + Math.PI/2}rad)`;
+
+            // Colisão Prédios
+            buildings.forEach(b => {
+                if (car.x > b.x && car.x < b.x + b.w && car.y > b.y && car.y < b.y + b.h) {
+                    car.speed = -car.speed * 0.8;
+                    car.x -= Math.cos(car.angle) * 5;
+                }
+            });
+
+            // Vitória
+            if (Math.hypot(car.x - slot.x, car.y - slot.y) < 40 && Math.abs(car.speed) < 0.2) {
+                game.level++; game.score += 500;
+                document.getElementById('score').innerText = game.score;
+                document.getElementById('fase').innerText = game.level;
+                generateCity();
+            }
+
+            camera.x = car.x - canvas.width/2;
+            camera.y = car.y - canvas.height/2;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(-camera.x, -camera.y);
+
+            // 1. Ruas e Calçadas (Grid de Cidade)
+            ctx.fillStyle = "#555"; // Asfalto
+            ctx.fillRect(0, 0, game.worldSize, game.worldSize);
+            
+            ctx.strokeStyle = "#777"; ctx.lineWidth = 40; // Calçadas
+            for(let i=0; i<=game.worldSize; i+=600) {
+                ctx.strokeRect(i+70, 70, 460, game.worldSize-140);
+                ctx.strokeRect(70, i+70, game.worldSize-140, 460);
+            }
+
+            // 2. Vaga
+            ctx.strokeStyle = "#f1c40f"; ctx.lineWidth = 5;
+            ctx.strokeRect(slot.x - 30, slot.y - 17, slot.w, slot.h);
+
+            // 3. Prédios
+            buildings.forEach(b => {
+                ctx.fillStyle = b.color;
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.strokeStyle = "#000"; ctx.strokeRect(b.x, b.y, b.w, b.h);
+            });
+
+            // 4. Postes
+            ctx.fillStyle = "#aaa";
+            posts.forEach(p => {
+                ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, 7); ctx.fill();
+            });
+
+            // 5. Outros Carros
+            otherCars.forEach(oc => {
+                ctx.save(); ctx.translate(oc.x, oc.y); ctx.rotate(oc.angle);
+                ctx.fillStyle = oc.color; ctx.fillRect(-22, -11, 45, 22); ctx.restore();
+            });
+
+            // 6. Carro Jogador
+            ctx.save();
+            ctx.translate(car.x, car.y); ctx.rotate(car.angle);
+            ctx.fillStyle = "#3498db"; ctx.fillRect(-car.w/2, -car.h/2, car.w, car.h);
+            ctx.fillStyle = "yellow"; ctx.fillRect(car.w/2-5, -car.h/2+2, 5, 5); ctx.fillRect(car.w/2-5, car.h/2-7, 5, 5);
+            ctx.restore();
+
+            ctx.restore();
+            update();
+            requestAnimationFrame(draw);
+        }
+
+        generateCity();
+        draw();
+    </script>
+</body>
+</html>
